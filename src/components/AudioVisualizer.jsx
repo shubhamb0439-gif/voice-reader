@@ -62,61 +62,59 @@ const AudioVisualizer = ({ analyser, isScanning }) => {
                 console.log('Avg Volume:', average, 'Data[0-5]:', dataArray.slice(0, 5));
             }
 
-            // Setup styles
-            ctx.lineJoin = 'round';
-            ctx.globalCompositeOperation = 'screen'; // Additive blending for glow
+            // "Spectrum" Bar settings
+            ctx.shadowBlur = 10;
+            ctx.lineCap = 'round'; // rounded tips for bars
 
-            // We will draw 3 concentric wave rings
-            const rings = [
-                { color: 'rgba(0, 255, 255, 0.8)', offset: 0, scale: 0.8 },   // Cyan
-                { color: 'rgba(0, 150, 255, 0.6)', offset: 20, scale: 1.2 },  // Blue
-                { color: 'rgba(255, 200, 0, 0.5)', offset: 40, scale: 0.6 }   // Gold
+            // Use fewer rings or just one main spectrum with layers?
+            // Let's do 2 mirrored layers for complexity
+            const layers = [
+                { color: '#00ffaa', scale: 1.2, width: 4, alpha: 0.9 },   // Neon Green
+                { color: '#00ccff', scale: 0.8, width: 3, alpha: 0.6 },   // Cyan
             ];
 
-            rings.forEach((ring, ringIndex) => {
-                ctx.beginPath();
+            layers.forEach((layer, layerIndex) => {
+                ctx.strokeStyle = layer.color;
+                ctx.lineWidth = layer.width;
+                ctx.shadowColor = layer.color;
+                ctx.globalAlpha = layer.alpha;
 
-                ctx.strokeStyle = ring.color;
-                ctx.lineWidth = 4;
-                ctx.shadowBlur = 15;
-                ctx.shadowColor = ring.color;
+                // We want discrete bars around the circle.
+                // bufferLength is 128.
+                for (let i = 0; i < bufferLength; i++) {
+                    const index = i;
 
-                // Draw polar waveform
-                for (let i = 0; i <= bufferLength; i++) {
-                    // Wrap around logic
-                    const index = i % bufferLength;
+                    // Angle distributed around 360 degrees
+                    // Add slow rotation
+                    const angle = (i / bufferLength) * Math.PI * 2 + rotationRef.current * (layerIndex === 0 ? 1 : -1);
 
-                    // Map index to angle (0 to 2PI)
-                    // Add rotation
-                    const angle = (i / bufferLength) * Math.PI * 2 + rotationRef.current * (ringIndex % 2 === 0 ? 1 : -1);
-
-                    // Boost sensitivity for speech (low volume)
                     const val = dataArray[index];
 
-                    // Exponentiate to make quiet sounds larger, loud sounds compressed?
-                    // actually power > 1 expands contrast. power < 1 boosts quiet.
-                    // Let's settle on a linear boost with threshold subtraction if needed.
-                    // Simple boost:
-                    const boostedVal = Math.pow(val / 255, 1.2) * 255;
+                    // Boost logic
+                    const boostedVal = Math.pow(val / 255, 1.8) * 200;
 
-                    // Distortion formula
-                    // Sensitivity multipier: 2.0 -> 3.0
-                    const offset = ring.offset + (boostedVal * ring.scale * (WIDTH > 600 ? 2.5 : 1.5));
-                    const r = baseRadius + offset;
+                    // Start from avatar edge
+                    const rStart = baseRadius + 10;
+                    const rEnd = rStart + (boostedVal * layer.scale * (WIDTH > 600 ? 1.5 : 1.0));
 
-                    const x = centerX + Math.cos(angle) * r;
-                    const y = centerY + Math.sin(angle) * r;
+                    // Don't draw if too small
+                    if (boostedVal < 5) continue;
 
-                    if (i === 0) {
-                        ctx.moveTo(x, y);
-                    } else {
-                        ctx.lineTo(x, y);
-                    }
+                    const xStart = centerX + Math.cos(angle) * rStart;
+                    const yStart = centerY + Math.sin(angle) * rStart;
+
+                    const xEnd = centerX + Math.cos(angle) * rEnd;
+                    const yEnd = centerY + Math.sin(angle) * rEnd;
+
+                    ctx.beginPath();
+                    ctx.moveTo(xStart, yStart);
+                    ctx.lineTo(xEnd, yEnd);
+                    ctx.stroke();
                 }
-
-                ctx.closePath();
-                ctx.stroke();
             });
+
+            // Restore alpha
+            ctx.globalAlpha = 1.0;
 
             // Pulse the avatar border (optional visual aid)
             // Done outside via Avatar component or here?
